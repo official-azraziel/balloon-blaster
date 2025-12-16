@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Balloon Blaster</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+     <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;700&display=swap" rel="stylesheet">
+
+
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fce7f3; 
+            color: #312e81; 
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .game-container {
+            background-color: #ffffff; 
+            box-shadow: 0 25px 50px -12px rgba(236, 72, 153, 0.5);
+            max-width: 600px;
+            width: 100%;
+        }
+        #gameCanvas {
+            border: 2px solid #ec4899; 
+            border-radius: 0.75rem;
+            background: linear-gradient(180deg, #e0f2fe, #fef08a); 
+            display: block;
+            touch-action: none;
+        }
+        .pop-button {
+            background-image: linear-gradient(to right, #ec4899 0%, #f472b6 51%, #ec4899 100%);
+            transition: 0.5s;
+            background-size: 200% auto;
+            color: white;
+            border: none;
+        }
+        .pop-button:hover {
+            background-position: right center;
+            transform: scale(1.02);
+            box-shadow: 0 10px 15px -3px rgba(236, 72, 153, 0.5);
+        }
+        .message-box {
+            position: fixed; 
+            top: 0;
+            left: 0;
+            width: 100vw; 
+            height: 100vh; 
+            background: rgba(0, 0, 0, 0.9); 
+            backdrop-filter: none;
+            display: none;
+            z-index: 100;
+           
+            animation: fadeInScale 1.5s ease-out forwards; 
+        }
+
+        
+        @keyframes fadeInScale {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+    </style>
+</head>
+<body class="p-4">
+
+    <div id="app" class="game-container mx-auto p-4 md:p-6 rounded-3xl">
+        <!-- Header -->
+         <h1 class="text-3xl md:text-4xl font-extrabold text-center mb-2 text-pink-600">
+            🎈 Wish Upon a Pop 🎈
+        </h1>
+        <p class="text-center text-md mb-4 font-medium text-indigo-700">
+            Pop <span id="target-count" class="font-bold text-pink-500">20</span> balloons to unlock your special gift!
+        </p>
+
+        <!-- Scoreboard -->
+         <div class="flex justify-between items-center bg-pink-100 p-3 rounded-xl mb-4 shadow-inner">
+            <span class="text-lg font-semibold text-indigo-600">Popped: <span id="score">0</span></span>
+            <span class="text-lg font-semibold text-indigo-600">Time: <span id="timer">0s</span></span>
+        </div>
+
+        <!-- Game Canvas --><div class="relative">
+            <canvas id="gameCanvas"></canvas>
+        </div>
+        
+        <p class="text-center text-sm mt-4 text-gray-500">
+            (Click or tap the balloons as they float up!)
+        </p>
+
+    </div>
+
+    <div id="final-message-box" class="message-box flex flex-col items-center justify-center p-8 text-center" style="display: none;">
+        <img id="birthday-photo" 
+            src="cutie.jpg" 
+            class="w-36 h-36 rounded-full object-cover mb-6 shadow-xl border-4 border-pink-300" 
+            alt="A photo of your girlfriend"
+            onerror="this.style.display='none';">
+
+        <p class="text-[35px] font-extrabold text-pink-600 mb-6 animate-pulse font-['Dancing_Script']">
+            HAPPY BILATED BIRTHDAY</br>
+            PRETTY MADAM NIEL ✨
+        </p>
+        <p class="text-xl md:text-2xl font-bold text-gray-200 mb-4">
+            I hope your day is as bright and lovely as your smile mam 💕<br>
+            I LOVE YOU !
+        </p>
+        <p id="birthday-wish" class="text-[25px] md:text-4xl italic font-light text-pink-400 max-w-sm">
+            "On your special day, I wish you everything your heart hopes for. May this year bring you closer to your dreams, surround you with the right people, and give you countless reasons to feel proud of the amazing person you are. ❤️✨"
+        </p>
+        <button onclick="document.getElementById('final-message-box').style.display='none'; resetGame();" class="pop-button mt-8 py-3 px-8 text-lg rounded-full font-bold uppercase shadow-lg">
+            Play Again?
+        </button>
+    </div>
+
+    <script>
+        // --- GAME CONFIG ---
+        const TARGET_POPS = 20; // Number of balloons to pop to win
+        const BALLOON_SPEED_MIN = 1.5; // Multiplier for speed calculation
+        const BALLOON_SPEED_MAX = 3.5; // Multiplier for speed calculation
+        const BALLOON_COLORS = ['#fb7185', '#38bdf8', '#a78bfa', '#6ee7b7', '#facc15']; // Pink, Blue, Purple, Green, Yellow
+        const MAX_BALLOONS_ON_SCREEN = 8;
+        // -------------------
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score');
+        const timerDisplay = document.getElementById('timer');
+        const targetCountDisplay = document.getElementById('target-count');
+        const finalMessageBox = document.getElementById('final-message-box');
+        
+        targetCountDisplay.textContent = TARGET_POPS;
+
+        let balloons = [];
+        let score = 0;
+        let gameRunning = false;
+        let lastTime = 0;
+        let startTime = 0;
+        let animationFrameId;
+
+        // --- Sound Function ---
+        async function playPopSound() {
+            if (typeof Tone === 'undefined') return;
+
+            try {
+                if (Tone.context.state !== 'running') {
+                    await Tone.start();
+                }
+
+                
+                const popSynth = new Tone.MembraneSynth({
+                    "pitchDecay" : 0.008,
+                    "octaves" : 2,
+                    "oscillator" : {
+                        "type" : "sine" 
+                    },
+                    "envelope" : {
+                        "attack" : 0.001,
+                        "decay" : 0.1, 
+                        "sustain" : 0.0,
+                        "release" : 0.01
+                    }
+                }).toDestination();
+                
+                
+                popSynth.triggerAttackRelease("C6", "8n"); 
+
+            } catch (error) {
+                console.error("Could not play pop sound.", error);
+            }
+        }
+
+
+        // --- Music Function (Win fanfare) ---
+        async function playBirthdayTune() {
+            if (typeof Tone === 'undefined') return; // Safety check
+
+            try {
+                
+                if (Tone.context.state !== 'running') {
+                    await Tone.start();
+                }
+
+                const synth = new Tone.Synth().toDestination();
+                const now = Tone.now();
+                const tempo = 0.5; 
+
+                //  G G A G C B | G G A G D C
+                const melody = [
+  
+  { note: 'G4', duration: tempo * 0.5 },
+  { note: 'G4', duration: tempo * 0.5 },
+  { note: 'A4', duration: tempo },
+  { note: 'G4', duration: tempo },
+  { note: 'C5', duration: tempo },
+  { note: 'B4', duration: tempo * 2 },
+
+  
+  { note: 'G4', duration: tempo * 0.5 },
+  { note: 'G4', duration: tempo * 0.5 },
+  { note: 'A4', duration: tempo },
+  { note: 'G4', duration: tempo },
+  { note: 'D5', duration: tempo },
+  { note: 'C5', duration: tempo * 2 },
+
+  
+  { note: 'G4', duration: tempo * 0.5 },
+  { note: 'G4', duration: tempo * 0.5 },
+  { note: 'G5', duration: tempo },
+  { note: 'E5', duration: tempo },
+  { note: 'C5', duration: tempo },
+  { note: 'B4', duration: tempo },
+  { note: 'A4', duration: tempo * 2 },
+
+  
+  { note: 'F5', duration: tempo * 0.5 },
+  { note: 'F5', duration: tempo * 0.5 },
+  { note: 'E5', duration: tempo },
+  { note: 'C5', duration: tempo },
+  { note: 'D5', duration: tempo },
+  { note: 'C5', duration: tempo * 2 }
+
+  
+];
+
+                let timeOffset = 0;
+                melody.forEach(note => {
+                    synth.triggerAttackRelease(note.note, note.duration, now + timeOffset);
+                    timeOffset += note.duration;
+                });
+
+            } catch (error) {
+                console.error("Could not play sound. Make sure the user has interacted with the page first.", error);
+            }
+        }
+        
+
+
+        // --- Balloon Class ---
+        class Balloon {
+            constructor() {
+                
+                const MIN_RADIUS_RATIO = 0.045; 
+                const MAX_RADIUS_RATIO = 0.07;  
+
+                const minRadius = canvas.width * MIN_RADIUS_RATIO;
+                const maxRadius = canvas.width * MAX_RADIUS_RATIO;
+
+                this.radius = Math.random() * (maxRadius - minRadius) + minRadius;
+                this.x = Math.random() * (canvas.width - 2 * this.radius) + this.radius;
+                this.y = canvas.height + this.radius; 
+                
+              
+                const BASE_SPEED_REFERENCE = 700;
+                const speedScaler = canvas.height / BASE_SPEED_REFERENCE;
+
+                this.speed = (Math.random() * (BALLOON_SPEED_MAX - BALLOON_SPEED_MIN) + BALLOON_SPEED_MIN) * speedScaler;
+                
+                this.color = BALLOON_COLORS[Math.floor(Math.random() * BALLOON_COLORS.length)];
+                this.popped = false;
+                this.popAnim = 0;
+            }
+
+            draw() {
+                if (this.popped) {
+                    
+                    ctx.fillStyle = this.color;
+                    ctx.globalAlpha = 1 - (this.popAnim / 15);
+                    ctx.beginPath();
+                   
+                    ctx.fillRect(this.x - 5, this.y - 1, 10, 2);
+                    ctx.fillRect(this.x - 1, this.y - 5, 2, 10);
+                    ctx.globalAlpha = 1.0;
+                    return;
+                }
+
+               
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                ctx.fillRect(this.x - 2, this.y + this.radius, 4, 4);
+
+                
+                ctx.strokeStyle = 'rgba(0, 0, 0, 0.2)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y + this.radius + 4);
+                ctx.lineTo(this.x + 5, this.y + this.radius + 20); 
+                ctx.stroke();
+            }
+
+            update() {
+                if (this.popped) {
+                    this.popAnim++;
+                    return;
+                }
+                this.y -= this.speed;
+            }
+
+            isClicked(clickX, clickY) {
+                
+                const distance = Math.sqrt((clickX - this.x) ** 2 + (clickY - this.y) ** 2);
+                return distance < this.radius;
+            }
+        }
+
+        // --- Game Logic ---
+
+        function resizeCanvas() {
+            
+            const container = document.getElementById('app');
+            const containerWidth = container.clientWidth - 32; 
+            const canvasWidth = Math.min(containerWidth, 580);
+            
+            canvas.width = canvasWidth;
+            canvas.height = canvasWidth * 1.2; 
+        }
+
+        function spawnBalloon() {
+            if (balloons.length < MAX_BALLOONS_ON_SCREEN && gameRunning) {
+                balloons.push(new Balloon());
+            }
+        }
+
+        function gameLoop(timestamp) {
+            if (!gameRunning) return;
+
+            const deltaTime = timestamp - lastTime;
+            lastTime = timestamp;
+
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Update timer
+            const elapsedTime = ((timestamp - startTime) / 1000).toFixed(1);
+            timerDisplay.textContent = `${elapsedTime}s`;
+
+            // Update and draw balloons
+            for (let i = 0; i < balloons.length; i++) {
+                const b = balloons[i];
+                b.update();
+                b.draw();
+            }
+
+            
+            balloons = balloons.filter(b => (b.y > -b.radius) && (b.popped ? b.popAnim < 15 : true));
+
+            
+            if (Math.random() < 0.03) { 
+                spawnBalloon();
+            }
+
+            
+            if (score >= TARGET_POPS) {
+                winGame();
+            }
+
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        function handleInput(event) {
+            if (!gameRunning || score >= TARGET_POPS) return;
+
+            
+            const rect = canvas.getBoundingClientRect();
+            let clientX, clientY;
+
+            if (event.touches) {
+                // Handle touch events
+                clientX = event.touches[0].clientX;
+                clientY = event.touches[0].clientY;
+            } else {
+                // Handle mouse clicks
+                clientX = event.clientX;
+                clientY = event.clientY;
+            }
+
+            const clickX = clientX - rect.left;
+            const clickY = clientY - rect.top;
+
+            for (let i = balloons.length - 1; i >= 0; i--) {
+                const b = balloons[i];
+                if (!b.popped && b.isClicked(clickX, clickY)) {
+                    b.popped = true;
+                    score++;
+                    scoreDisplay.textContent = score;
+                    
+                    
+                    playPopSound();
+
+                   
+                    if (event.touches) {
+                        event.preventDefault();
+                    }
+
+                    break; 
+                }
+            }
+        }
+
+        function startGame() {
+            if (gameRunning) return;
+            score = 0;
+            balloons = [];
+            scoreDisplay.textContent = score;
+            timerDisplay.textContent = '0s';
+            gameRunning = true;
+            startTime = performance.now();
+            lastTime = startTime;
+            
+            
+            for(let i=0; i < MAX_BALLOONS_ON_SCREEN / 2; i++) {
+                spawnBalloon();
+            }
+
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        function winGame() {
+            gameRunning = false;
+            cancelAnimationFrame(animationFrameId);
+            
+            playBirthdayTune(); 
+
+            setTimeout(() => {
+                finalMessageBox.style.display = 'flex'; 
+            }, 500); 
+        }
+
+        window.resetGame = function() {
+             finalMessageBox.style.display = 'none';
+             startGame();
+        }
+
+        // --- Event Listeners and Initial Setup ---
+
+        canvas.addEventListener('click', handleInput);
+        canvas.addEventListener('touchstart', handleInput, { passive: false });
+
+        window.addEventListener('resize', resizeCanvas);
+
+        window.onload = function() {
+            resizeCanvas(); 
+            startGame();
+        };
+
+    </script>
+</body>
+</html>
